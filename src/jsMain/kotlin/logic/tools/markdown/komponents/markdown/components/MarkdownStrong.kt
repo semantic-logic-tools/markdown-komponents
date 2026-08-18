@@ -15,7 +15,7 @@ class MarkdownStrong : InlineElement() {
         }
     }
 
-    override fun getMarkdown(): String = "**" + super.getMarkdown().trim() + "**"
+    override fun getMarkdown(): String = wrapMarkdownContentIn("**")
 
     override fun mergeSameSiblings(): Boolean = true
 

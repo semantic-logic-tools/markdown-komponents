@@ -12,7 +12,7 @@ class MarkdownEmphasis : InlineElement() {
         attachShadow(ShadowRootInit(ShadowRootMode.OPEN)).element("i") { slot() }
     }
 
-    override fun getMarkdown(): String = "*" + super.getMarkdown().trim() + "*"
+    override fun getMarkdown(): String = wrapMarkdownContentIn("*")
 
     override fun containsMarkdownTextContent(): Boolean = true
 }

@@ -46,7 +46,9 @@ class MarkdownParagraph : LeafElement() {
             val markdownElement = asMarkdownElement(child)
             when {
                 markdownElement != null -> markdownElement.getMarkdown()
-                child.textContent?.replace(Regex("\\s"), "")?.isEmpty() == true -> ""
+                // Collapse to a single space rather than dropping outright: a text node between two
+                // inline elements (e.g. bold spans) can be nothing but a single real space, and
+                // that's genuine inter-word content, not formatting whitespace to discard.
                 else -> child.textContent?.replace(Regex("^\\s+", RegexOption.MULTILINE), " ") ?: ""
             }
         }.replace(ZERO_WIDTH_SPACE, "") + "\n\n"

@@ -87,15 +87,12 @@ class ToolbarIcon : BaseWebComponent() {
                 <rect x="3" y="11" width="18" height="2.5"/>
             </svg>"""
         "insert-photo" ->
-            """<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round">
-                <rect x="3" y="4" width="18" height="16" rx="1.5"/>
-                <circle cx="8.5" cy="9.5" r="1.5" fill="currentColor" stroke="none"/>
-                <polyline points="5,16 9,11 12,14 16,9 19,16" fill="none"/>
+            """<svg viewBox="0 -960 960 960" fill="currentColor" stroke="none">
+                <path d="M200-120q-33 0-56.5-23.5T120-200v-560q0-33 23.5-56.5T200-840h560q33 0 56.5 23.5T840-760v560q0 33-23.5 56.5T760-120H200Zm0-80h560v-560H200v560Zm40-80h480L570-480 450-320l-90-120-120 160Zm-40 80v-560 560Z"/>
             </svg>"""
         "insert-link" ->
-            """<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-                <rect x="1.5" y="9.5" width="9" height="5" rx="2.5" transform="rotate(-45 6 12)"/>
-                <rect x="13.5" y="9.5" width="9" height="5" rx="2.5" transform="rotate(-45 18 12)"/>
+            """<svg viewBox="0 -960 960 960" fill="currentColor" stroke="none">
+                <path d="M440-280H280q-83 0-141.5-58.5T80-480q0-83 58.5-141.5T280-680h160v80H280q-50 0-85 35t-35 85q0 50 35 85t85 35h160v80ZM320-440v-80h320v80H320Zm200 160v-80h160q50 0 85-35t35-85q0-50-35-85t-85-35H520v-80h160q83 0 141.5 58.5T880-480q0 83-58.5 141.5T680-280H520Z"/>
             </svg>"""
         "code-block" ->
             """<svg viewBox="0 0 24 24" fill="currentColor" stroke="none">
