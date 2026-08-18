@@ -47,6 +47,23 @@ abstract class InlineElement : MarkdownComponent() {
 
     override fun getMarkdown(): String = getMarkdownWithTextForElement()
 
+    /**
+     * Wraps this element's content in `marker` on both sides. CommonMark forbids whitespace
+     * touching the inside of an emphasis/strong/strike delimiter, so any leading/trailing
+     * whitespace can't stay inside the markers — but it also can't just be discarded: a real
+     * double-click word-selection commonly includes a trailing space, and bolding that selection
+     * must not silently eat the space between this word and the next. Move it outside the markers
+     * instead of trimming it away.
+     */
+    protected fun wrapMarkdownContentIn(marker: String): String {
+        val content = getMarkdownWithTextForElement()
+        val trimmed = content.trim()
+        if (trimmed.isEmpty()) return marker + marker
+        val leading = content.take(content.length - content.trimStart().length)
+        val trailing = content.takeLast(content.length - content.trimEnd().length)
+        return leading + marker + trimmed + marker + trailing
+    }
+
     override fun mergeWithPrevious(currentSelection: Selection?) {
         (parentNode as? MarkdownComponent)?.mergeWithPrevious(currentSelection)
     }
