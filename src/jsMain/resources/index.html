@@ -15,6 +15,9 @@
         <markdown-paragraph>Start typing here.</markdown-paragraph>
     </markdown-document>
 
+    <h2>Markdown output (doc.getMarkdown())</h2>
+    <pre id="markdown-output" style="border: solid 1px gray; padding: 16px; white-space: pre-wrap;"></pre>
+
     <script src="markdown-komponents.js"></script>
     <script>
         var doc = document.querySelector('markdown-document');
@@ -23,6 +26,13 @@
             doc.autoNormalize = !doc.autoNormalize;
             toggle.textContent = 'Auto-normalize: ' + (doc.autoNormalize ? 'ON' : 'OFF');
         });
+
+        var output = document.getElementById('markdown-output');
+        function refreshMarkdownOutput() {
+            output.textContent = doc.getMarkdown();
+        }
+        doc.addEventListener('change', refreshMarkdownOutput);
+        refreshMarkdownOutput();
     </script>
 </body>
 </html>

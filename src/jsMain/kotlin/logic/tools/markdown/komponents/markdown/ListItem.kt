@@ -32,11 +32,34 @@ abstract class ListItem : ContainerElement() {
 
     open fun getTaskMarkdown(): String = ""
 
-    fun getMarkdownWithTextForElement(): String =
-        childNodes.asList().joinToString("") { child ->
-            // trim to avoid extra spaces/newlines being interpreted as a paragraph break
-            asMarkdownElement(child)?.getMarkdown() ?: (child.textContent?.trim() ?: "") + "\n"
+    /**
+     * A nested `markdown-list`/`markdown-numeric-list` sits as a further child of this item (see
+     * [logic.tools.markdown.komponents.markdown.components.MarkdownList.goDownOneLevel]) rather than
+     * as a sibling, but it's still its own block that must start on a new line — unlike inline
+     * content (text, bold, links, ...), which all belongs on this item's own line. Splitting the
+     * children into "this item's line" and "nested blocks after it" (instead of appending a
+     * newline per child, which either splits inline content across lines or, when the line's last
+     * piece is itself a [MarkdownElement], adds no newline at all) keeps exactly one newline
+     * between the two.
+     */
+    fun getMarkdownWithTextForElement(): String {
+        var line = ""
+        var nestedBlocks = ""
+        childNodes.asList().forEach { child ->
+            val markdownElement = asMarkdownElement(child)
+            when {
+                child is MarkdownElementWithLevel && markdownElement != null ->
+                    // The nested list's own getMarkdown() ends in its own block-separator newline
+                    // (see MarkdownList/MarkdownNumericList.getMarkdown()) — appropriate when it's a
+                    // top-level document child, but here it's embedded inside this item's content,
+                    // so keeping it would compound one extra blank line per level of nesting.
+                    nestedBlocks += markdownElement.getMarkdown().removeSuffix("\n")
+                markdownElement != null -> line += markdownElement.getMarkdown()
+                else -> line += child.textContent?.trim() ?: ""
+            }
         }
+        return line + "\n" + nestedBlocks
+    }
 
     override fun normalizeContent(): Boolean {
         normalize()
