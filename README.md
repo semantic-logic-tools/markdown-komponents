@@ -19,3 +19,22 @@ This starts a dev server with the compiled app.
 ---
 
 Learn more about [Kotlin/JS](https://kotlinlang.org/docs/js-overview.html)…
+
+
+### Publishing
+
+```shell
+./gradlew jsBrowserProductionWebpack
+```
+
+```shell
+cd build/dist/js/productionLibrary
+```
+
+```shell
+npm login
+```
+
+```shell
+npm publish
+```

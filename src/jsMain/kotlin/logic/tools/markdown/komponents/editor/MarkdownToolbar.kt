@@ -50,7 +50,7 @@ class MarkdownToolbar : BaseWebComponent(), EditorToolbar {
               padding: 5px;
             }
             :host(.focus-disabled) {
-              opacity: 0.1;
+              opacity: 0.25;
             }
             .toolbar {
               height: 24px;
