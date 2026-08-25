@@ -32,12 +32,35 @@ open class MarkdownImage : TerminalInlineElement() {
         val shadow = attachShadow(ShadowRootInit(ShadowRootMode.OPEN))
         shadow.style(
             """
+            :host {
+              position: relative;
+              display: inline-block;
+            }
             :host([destination]) .upload {
               display: none;
             }
             .upload {
               border: #c7c7c7 1px dashed;
               padding: 10px;
+            }
+            .delete {
+              user-select: none;
+              position: absolute;
+              top: -8px;
+              right: -8px;
+              width: 16px;
+              height: 16px;
+              line-height: 16px;
+              text-align: center;
+              border-radius: 50%;
+              background: white;
+              border: 1px solid #c7c7c7;
+              cursor: pointer;
+              opacity: 0.0;
+              transition: opacity 0.2s ease-in-out;
+            }
+            :host(:hover) .delete {
+              opacity: 1.0;
             }
             """.trimIndent()
         )
@@ -50,6 +73,12 @@ open class MarkdownImage : TerminalInlineElement() {
         img = shadow.element("img") { setAttribute("part", "image") } as HTMLImageElement
         img.addEventListener("error", { onError() })
         shadow.element("slot") { setAttribute("style", "display:none;") } // the alt text source, not shown directly
+        val deleteButton = shadow.element("span") {
+            className = "delete"
+            setAttribute("part", "delete")
+            textContent = "✕"
+        }
+        deleteButton.addEventListener("click", { event -> event.stopPropagation(); deleteImage() })
 
         upgradeProperty("destination")
     }
@@ -83,6 +112,20 @@ open class MarkdownImage : TerminalInlineElement() {
             setAttribute("destination", reader.result as String)
         }
         reader.readAsDataURL(file)
+    }
+
+    /**
+     * The hover delete button's click handler. This mutates the light DOM directly rather than
+     * going through `document.execCommand`/native contenteditable editing, so it wouldn't
+     * otherwise trigger the owning `markdown-document`'s "input" listener (which normalizes
+     * content and fires "change") - dispatching a bubbling "input" from the (still-attached)
+     * parent after removal, rather than from `this` (now detached), gets that wired up for free
+     * without this component needing a back-reference to its owning document.
+     */
+    private fun deleteImage() {
+        val parent = parentElement
+        remove()
+        parent?.dispatchEvent(CustomEvent("input", CustomEventInit(bubbles = true)))
     }
 
     fun setImageSrc(src: String) {

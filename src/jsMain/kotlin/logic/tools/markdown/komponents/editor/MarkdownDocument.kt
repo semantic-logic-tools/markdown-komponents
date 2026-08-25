@@ -714,11 +714,33 @@ abstract class BaseMarkdownDocument : BaseWebComponent() {
         }
     }
 
+    /**
+     * The whole-component sibling sitting right before/after the collapsed caret (e.g. an image),
+     * if any. Handles both shapes a caret boundary can take per the Selection/Range spec: `anchor`
+     * a `Text` node (offset is a character offset, so the sibling is `previousSibling`/`nextSibling`
+     * of that text node) or `anchor` the containing element itself (offset is a child index) — the
+     * latter is exactly what happens when the deletable component has no adjacent text node to host
+     * a caret, e.g. an image that's the last child of its paragraph.
+     */
+    private fun deletableComponentAdjacentToCaret(before: Boolean): MarkdownComponent? {
+        val selection = currentSelection
+        if (selection?.isCollapsed != true) return null
+        val anchor = selection.anchorNode ?: return null
+        val offset = selection.anchorOffset
+        val candidate = if (anchor is Text) {
+            if (before) anchor.takeIf { offset == 0 }?.previousSibling else anchor.takeIf { offset == anchor.length }?.nextSibling
+        } else {
+            anchor.childNodes.asList().getOrNull(if (before) offset - 1 else offset)
+        }
+        return (candidate as? MarkdownComponent)?.takeIf { it.isDeletableAsAWhole() }
+    }
+
     private fun handleBackspaceKeyDown(event: KeyboardEvent) {
         val anchorOffset = currentSelection?.anchorOffset
         val focusOffset = currentSelection?.focusOffset
         val parent = currentSelection?.anchorNode?.parentElement
         val sibling = currentSelection?.anchorNode?.previousSibling
+        val deletableBefore = deletableComponentAdjacentToCaret(before = true)
         if (parent != null && anchorOffset == 0 && focusOffset == 0 && parent is MarkdownComponent && sibling == null) {
             event.preventDefault()
             val grandparent = parent.parentElement
@@ -727,9 +749,9 @@ abstract class BaseMarkdownDocument : BaseWebComponent() {
             } else {
                 parent.mergeWithPrevious(currentSelection)
             }
-        } else if (sibling != null && anchorOffset == 0 && focusOffset == 0 && sibling is MarkdownComponent && sibling.isDeletableAsAWhole()) {
+        } else if (deletableBefore != null) {
             event.preventDefault()
-            sibling.remove()
+            deletableBefore.remove()
         }
     }
 
@@ -738,11 +760,15 @@ abstract class BaseMarkdownDocument : BaseWebComponent() {
         val anchorOffset = currentSelection?.anchorOffset
         val focusOffset = currentSelection?.focusOffset
         val parent = anchor?.parentElement
+        val deletableAfter = deletableComponentAdjacentToCaret(before = false)
         if (parent != null && anchor is Text && anchor.nextSibling == null &&
             anchorOffset == anchor.length && focusOffset == anchor.length && parent is MarkdownComponent
         ) {
             event.preventDefault()
             parent.mergeNextIn()
+        } else if (deletableAfter != null) {
+            event.preventDefault()
+            deletableAfter.remove()
         }
     }
 
