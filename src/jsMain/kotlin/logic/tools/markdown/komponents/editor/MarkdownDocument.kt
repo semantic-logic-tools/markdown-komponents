@@ -2,41 +2,19 @@
 
 package logic.tools.markdown.komponents.editor
 
-import logic.tools.markdown.komponents.BaseWebComponent
-import logic.tools.markdown.komponents.Selection
-import logic.tools.markdown.komponents.caretRangeFromPoint
-import logic.tools.markdown.komponents.element
-import logic.tools.markdown.komponents.getSelection
 import kotlinx.browser.document
 import kotlinx.browser.window
-import logic.tools.markdown.komponents.markdown.MarkdownComponent
-import logic.tools.markdown.komponents.markdown.asMarkdownElement
-import logic.tools.markdown.komponents.markdown.MarkdownElementEscapeByBackspace
-import logic.tools.markdown.komponents.markdown.MarkdownElementWithLevel
-import logic.tools.markdown.komponents.markdown.ZERO_WIDTH_SPACE
+import logic.tools.markdown.komponents.*
+import logic.tools.markdown.komponents.markdown.*
 import logic.tools.markdown.komponents.markdown.components.MarkdownImage
 import logic.tools.markdown.komponents.markdown.components.MarkdownLink
-import logic.tools.markdown.komponents.markdown.normalizeUnknownChild
-import org.w3c.dom.ChildNode
-import org.w3c.dom.DragEvent
-import org.w3c.dom.Element
-import org.w3c.dom.HTMLBRElement
-import org.w3c.dom.HTMLDivElement
-import org.w3c.dom.HTMLImageElement
-import org.w3c.dom.Node
-import org.w3c.dom.OPEN
-import org.w3c.dom.Range
-import org.w3c.dom.ShadowRootInit
-import org.w3c.dom.ShadowRootMode
-import org.w3c.dom.Text
-import org.w3c.dom.asList
+import logic.tools.markdown.komponents.markdown.components.MarkdownParagraph
+import org.w3c.dom.*
 import org.w3c.dom.clipboard.ClipboardEvent
 import org.w3c.dom.events.Event
 import org.w3c.dom.events.KeyboardEvent
 import org.w3c.dom.events.MouseEvent
 import org.w3c.files.FileReader
-import logic.tools.markdown.komponents.slot
-import logic.tools.markdown.komponents.style
 
 private val defaultParser: (String) -> String = { md -> "<markdown-paragraph>$md</markdown-paragraph>" }
 
@@ -219,6 +197,8 @@ abstract class BaseMarkdownDocument : BaseWebComponent() {
         addEventListener("drop", { event -> onDrop(event as DragEvent) })
         addEventListener("dragover", { event -> onDragOver(event as DragEvent) })
         addEventListener("paste", { event -> onPaste(event as ClipboardEvent) })
+        addEventListener("copy", { event -> onCopy(event as ClipboardEvent) })
+        addEventListener("cut", { event -> onCut(event as ClipboardEvent) })
     }
 
     override fun disconnectedCallback() {
@@ -309,35 +289,113 @@ abstract class BaseMarkdownDocument : BaseWebComponent() {
     }
 
     private fun onPaste(event: ClipboardEvent) {
-        val pastedMarkdown = event.clipboardData?.getData("text/markdown")
-        if (!pastedMarkdown.isNullOrEmpty()) {
+        val clipboardData = event.clipboardData
+        val markdownFromClipboard = clipboardData?.getData("text/markdown")?.takeIf { it.isNotEmpty() }
+        if (!markdownFromClipboard.isNullOrEmpty()) {
+            insertMarkdownAtSelection(markdownFromClipboard)
+            event.preventDefault()
+            onChange()
+            return
+        }
+        // no text/markdown on the clipboard (e.g. pasted from outside this editor): best-effort
+        // convert the essentials (bold/italic/links/images) out of text/html instead of falling
+        // through to the browser's native paste, which would carry the source's raw styling/fonts.
+        val html = clipboardData?.getData("text/html")?.takeIf { it.isNotEmpty() }
+        val htmlFragment = html?.let { htmlToMarkdownFragment(it) }
+        if (htmlFragment != null && htmlFragment.hasChildNodes()) {
             getSelection()?.deleteFromDocument()
-            val range = getSelection()?.getRangeAt(0) ?: return
-            val pastedNode = range.createContextualFragment(parser(pastedMarkdown))
-            val firstChild = pastedNode.firstChild
-            if (pastedNode.childNodes.length == 1 && firstChild is MarkdownComponent && firstChild.mustBeDirectChildOfDocument &&
-                getSelection()?.anchorNode != this
-            ) {
-                // a top-level element was pasted: split up to the document root instead of nesting it
-                var documentChild = getSelection()?.anchorNode
-                while (documentChild != null && documentChild.parentElement != this) {
-                    documentChild = documentChild.parentElement
-                }
-                if (documentChild is Element) {
-                    val offset = getSelection()?.anchorOffset
-                    val length = getSelection()?.anchorNode?.textContent?.length
-                    if (offset != null && length != null && offset > length / 2) {
-                        documentChild.after(pastedNode)
-                    } else {
-                        documentChild.before(pastedNode)
-                    }
+            val range = getSelection()?.getRangeAt(0)
+            if (range != null) {
+                insertFragmentAtSelection(range, htmlFragment)
+                event.preventDefault()
+                onChange()
+                return
+            }
+        }
+        val plainText = clipboardData?.getData("text/plain")
+        if (!plainText.isNullOrEmpty()) {
+            insertPlainTextAtSelection(plainText)
+            event.preventDefault()
+            onChange()
+        }
+    }
+
+    private fun insertMarkdownAtSelection(markdown: String) {
+        getSelection()?.deleteFromDocument()
+        val range = getSelection()?.getRangeAt(0) ?: return
+        insertFragmentAtSelection(range, range.createContextualFragment(parser(markdown)))
+    }
+
+    private fun insertFragmentAtSelection(range: Range, pastedNode: DocumentFragment) {
+        val firstChild = pastedNode.firstChild
+        if (pastedNode.childNodes.length == 1 && firstChild is MarkdownParagraph && getCurrentLeafBlock() is MarkdownParagraph) {
+            // any markdown parser (and htmlToMarkdownFragment, for consistency) wraps even a bare
+            // inline snippet ("**bold**") in its own paragraph; pasted mid-paragraph that's just
+            // inline content, not a new block, so unwrap it instead of splitting off a sibling
+            // paragraph below.
+            val inlineContent = document.createDocumentFragment()
+            firstChild.childNodes.asList().toList().forEach { inlineContent.appendChild(it) }
+            range.insertNode(inlineContent)
+        } else if (pastedNode.childNodes.length == 1 && firstChild is MarkdownComponent && firstChild.mustBeDirectChildOfDocument &&
+            getSelection()?.anchorNode != this
+        ) {
+            // a top-level element was pasted: split up to the document root instead of nesting it
+            var documentChild = getSelection()?.anchorNode
+            while (documentChild != null && documentChild.parentElement != this) {
+                documentChild = documentChild.parentElement
+            }
+            if (documentChild is Element) {
+                val offset = getSelection()?.anchorOffset
+                val length = getSelection()?.anchorNode?.textContent?.length
+                if (offset != null && length != null && offset > length / 2) {
+                    documentChild.after(pastedNode)
                 } else {
-                    range.insertNode(pastedNode)
+                    documentChild.before(pastedNode)
                 }
             } else {
                 range.insertNode(pastedNode)
             }
-            event.preventDefault()
+        } else {
+            range.insertNode(pastedNode)
+        }
+    }
+
+    /** Plain-text fallback (no text/markdown, no text/html): insert literally, with no markdown interpretation. */
+    private fun insertPlainTextAtSelection(text: String) {
+        getSelection()?.deleteFromDocument()
+        val range = getSelection()?.getRangeAt(0) ?: return
+        val fragment = document.createDocumentFragment()
+        var lastNode: Node? = null
+        text.split("\n").forEachIndexed { index, line ->
+            if (index > 0) fragment.appendChild(document.createElement("br"))
+            val textNode = document.createTextNode(line)
+            fragment.appendChild(textNode)
+            lastNode = textNode
+        }
+        range.insertNode(fragment)
+        lastNode?.let { last ->
+            val newRange = document.createRange()
+            newRange.setStart(last, last.textContent?.length ?: 0)
+            newRange.collapse(true)
+            getSelection()?.removeAllRanges()
+            getSelection()?.addRange(newRange)
+        }
+    }
+
+    private fun onCopy(event: ClipboardEvent) {
+        val selection = getSelection() ?: return
+        if (selection.isCollapsed || selection.rangeCount == 0) return
+        val fragment = selection.getRangeAt(0).cloneContents()
+        event.clipboardData?.setData("text/plain", fragment.textContent ?: "")
+        event.clipboardData?.setData("text/markdown", fragment.getMarkdownWithTextForElement())
+        event.preventDefault()
+    }
+
+    private fun onCut(event: ClipboardEvent) {
+        onCopy(event)
+        if (event.defaultPrevented) {
+            getSelection()?.deleteFromDocument()
+            normalizeContent()
             onChange()
         }
     }
