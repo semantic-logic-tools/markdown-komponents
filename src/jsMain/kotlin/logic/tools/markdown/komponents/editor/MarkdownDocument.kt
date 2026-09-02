@@ -288,7 +288,36 @@ abstract class BaseMarkdownDocument : BaseWebComponent() {
         event.preventDefault()
     }
 
+    // Clipboard events bubble up to us from anywhere in our subtree, including host apps' own
+    // editable controls nested inside custom components (e.g. an <input> inside a code-block
+    // editor). We can't require the deep active element to literally be `this` - selection can be
+    // set into the document (e.g. programmatically) without native DOM focus following it - so
+    // only bail out when focus is unambiguously on something we know isn't ours.
+    private fun deepActiveElement(): Element? {
+        var active: Element? = document.activeElement
+        while (active != null) {
+            val nestedActive = active.shadowRoot?.asDynamic()?.activeElement as? Element
+            if (nestedActive == null) break
+            active = nestedActive
+        }
+        return active
+    }
+
+    // A native `paste` event only ever comes from the browser's own default action, and that only
+    // fires for two kinds of target: a form control, or a contenteditable region. Nothing else
+    // produces one. So this covers every way a foreign paste can reach us, not just the ones we
+    // happened to think of.
+    private fun targetsForeignEditableControl(): Boolean {
+        val active = deepActiveElement() ?: return false
+        if (active === this) return false
+        return when (active) {
+            is HTMLInputElement, is HTMLTextAreaElement, is HTMLSelectElement -> true
+            else -> active.asDynamic().isContentEditable == true
+        }
+    }
+
     private fun onPaste(event: ClipboardEvent) {
+        if (targetsForeignEditableControl()) return
         val clipboardData = event.clipboardData
         val markdownFromClipboard = clipboardData?.getData("text/markdown")?.takeIf { it.isNotEmpty() }
         if (!markdownFromClipboard.isNullOrEmpty()) {
@@ -383,6 +412,7 @@ abstract class BaseMarkdownDocument : BaseWebComponent() {
     }
 
     private fun onCopy(event: ClipboardEvent) {
+        if (targetsForeignEditableControl()) return
         val selection = getSelection() ?: return
         if (selection.isCollapsed || selection.rangeCount == 0) return
         val fragment = selection.getRangeAt(0).cloneContents()
