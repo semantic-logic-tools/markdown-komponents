@@ -3,6 +3,7 @@ package logic.tools.markdown.komponents
 import logic.tools.markdown.komponents.editor.MarkdownDocument
 import logic.tools.markdown.komponents.tsstack.parseMarkdown
 import kotlinx.browser.document
+import org.w3c.dom.HTMLInputElement
 import org.w3c.dom.clipboard.ClipboardEvent
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -124,6 +125,59 @@ class PasteCopyTest {
 
             assertEquals("**bold**", dataTransfer.getData("text/markdown"))
             assertEquals("bold", dataTransfer.getData("text/plain"))
+        } finally {
+            document.body?.removeChild(doc)
+        }
+    }
+
+    /**
+     * Regression coverage for a bug report: a host app embeds a custom element (e.g. a code-block
+     * editor) as a child of the document, with a real `<input>` behind a *closed* shadow root
+     * somewhere inside it. Pasting into that input got hijacked by the document's own `paste`
+     * handler - `document.activeElement`/`shadowRoot` drilling can't see past a closed shadow
+     * boundary, so it bottomed out at the foreign custom element itself and wasn't recognized as
+     * foreign. Fixed by also checking `event.target`, which the browser itself retargets to that
+     * same foreign custom element regardless of what's closed inside it.
+     */
+    @Test
+    fun pasteInsideForeignClosedShadowInputIsNotHijacked() {
+        val doc = setUpEditableDocument("hello ")
+        try {
+            js(
+                """
+                if (!customElements.get('fake-code-editor-with-closed-shadow-input')) {
+                    customElements.define('fake-code-editor-with-closed-shadow-input', class extends HTMLElement {
+                        constructor() {
+                            super();
+                            const shadow = this.attachShadow({ mode: 'closed' });
+                            this._input = document.createElement('input');
+                            shadow.appendChild(this._input);
+                        }
+                    });
+                }
+                """
+            )
+            val codeEditor = createElement("fake-code-editor-with-closed-shadow-input")
+            doc.appendChild(codeEditor)
+            val input = codeEditor.asDynamic()._input.unsafeCast<HTMLInputElement>()
+            input.focus()
+            // set the document's own Selection *after* moving focus into the input, since that's
+            // the crux of the bug: the document's Selection can still hold a stale, valid range
+            // from earlier editing even though real DOM focus has moved elsewhere - so a check
+            // based on selection state alone can't tell the paste is foreign.
+            collapseCaretAtEndOf(doc)
+
+            val dataTransfer = newDataTransfer()
+            dataTransfer.setData("text/plain", "should stay in the input")
+            val init = js("({})")
+            init.clipboardData = dataTransfer
+            init.bubbles = true
+            init.cancelable = true
+            init.composed = true
+            val event = js("new ClipboardEvent('paste', init)")
+            input.dispatchEvent(event.unsafeCast<ClipboardEvent>())
+
+            assertEquals("hello \n\n", doc.getMarkdown())
         } finally {
             document.body?.removeChild(doc)
         }
