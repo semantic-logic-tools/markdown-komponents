@@ -3,6 +3,7 @@ package logic.tools.markdown.komponents
 import logic.tools.markdown.komponents.editor.MarkdownDocument
 import logic.tools.markdown.komponents.tsstack.parseMarkdown
 import kotlinx.browser.document
+import org.w3c.dom.HTMLElement
 import org.w3c.dom.HTMLInputElement
 import org.w3c.dom.clipboard.ClipboardEvent
 import kotlin.test.Test
@@ -60,6 +61,38 @@ class PasteCopyTest {
             dispatchClipboardEvent(doc, "paste", dataTransfer)
 
             assertEquals("hello world\n\n", doc.getMarkdown())
+        } finally {
+            document.body?.removeChild(doc)
+        }
+    }
+
+    /**
+     * Regression coverage: an earlier version of the foreign-target guard checked `event.target`
+     * instead of focus, on the assumption that a native paste always targets the contenteditable
+     * host (`this`). It doesn't - real Chrome can target a more specific descendant node under the
+     * caret - so that check misfired and rejected ordinary in-document pastes. Unlike the other
+     * tests here, this one dispatches on that descendant (not on `doc` itself) to reproduce that.
+     */
+    @Test
+    fun pasteStillWorksWhenTheEventTargetsADescendantRatherThanTheDocumentItself() {
+        val doc = setUpEditableDocument("hello ")
+        try {
+            collapseCaretAtEndOf(doc)
+            doc.unsafeCast<HTMLElement>().focus()
+            val paragraph = doc.querySelector("markdown-paragraph") ?: error("expected a paragraph")
+
+            val dataTransfer = newDataTransfer()
+            dataTransfer.setData("text/plain", "world")
+            dataTransfer.setData("text/html", "<span style=\"font-family: Comic Sans MS\"><b>world</b></span>")
+            val init = js("({})")
+            init.clipboardData = dataTransfer
+            init.bubbles = true
+            init.cancelable = true
+            init.composed = true
+            val event = js("new ClipboardEvent('paste', init)")
+            paragraph.dispatchEvent(event.unsafeCast<ClipboardEvent>())
+
+            assertEquals("hello **world**\n\n", doc.getMarkdown())
         } finally {
             document.body?.removeChild(doc)
         }
@@ -157,15 +190,18 @@ class PasteCopyTest {
                 }
                 """
             )
+            // set the document's own Selection *before* moving focus into the input - setting a
+            // Selection range inside a contenteditable region shifts focus to it as a side effect,
+            // which would undo the input's focus if done afterwards. In the real bug this ordering
+            // is exactly what happens: the document had focus and a real caret from earlier
+            // editing, then the user *clicked* into the input (a plain focus change, untouched by
+            // any Selection API call) - so the stale range and the input's focus coexist.
+            collapseCaretAtEndOf(doc)
+
             val codeEditor = createElement("fake-code-editor-with-closed-shadow-input")
             doc.appendChild(codeEditor)
             val input = codeEditor.asDynamic()._input.unsafeCast<HTMLInputElement>()
             input.focus()
-            // set the document's own Selection *after* moving focus into the input, since that's
-            // the crux of the bug: the document's Selection can still hold a stale, valid range
-            // from earlier editing even though real DOM focus has moved elsewhere - so a check
-            // based on selection state alone can't tell the paste is foreign.
-            collapseCaretAtEndOf(doc)
 
             val dataTransfer = newDataTransfer()
             dataTransfer.setData("text/plain", "should stay in the input")

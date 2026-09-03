@@ -296,7 +296,13 @@ abstract class BaseMarkdownDocument : BaseWebComponent() {
     //
     // `active.shadowRoot` only sees through *open* shadow roots - a foreign component using
     // `mode: 'closed'` anywhere in its chain hides its internals from this walk entirely, so it
-    // bottoms out at that component's own host element instead of the real input inside it.
+    // bottoms out at that component's own host element instead of the real input inside it. That's
+    // fine here: no `Markdown*` element is independently focusable (only this host itself gets
+    // `contenteditable`), so *whatever* the walk bottoms out at - the real input, or the closed
+    // shadow's opaque host - is foreign the moment it isn't `this`. (We tried checking
+    // `event.target` instead, since it's retargeted the same way regardless of open/closed - but a
+    // browser's native paste doesn't always target the contenteditable host itself, so that check
+    // misfired on ordinary in-document pastes. Focus is the reliable signal; the event isn't.)
     private fun deepActiveElement(): Element? {
         var active: Element? = document.activeElement
         while (active != null) {
@@ -307,31 +313,17 @@ abstract class BaseMarkdownDocument : BaseWebComponent() {
         return active
     }
 
-    // A native `paste` event only ever comes from the browser's own default action, and that only
-    // fires for two kinds of target: a form control, or a contenteditable region. Nothing else
-    // produces one. So this covers every way a foreign paste can reach us, not just the ones we
-    // happened to think of - except when a foreign custom element hides its input behind a closed
-    // shadow root, which `deepActiveElement` can't see into.
-    //
-    // `event.target`, as observed by a listener on `this`, is retargeted by the browser itself to
-    // the nearest ancestor still inside our own light DOM - i.e. the foreign custom element's own
-    // host tag (e.g. <markdown-code-editor>), not whatever is inside it - and this retargeting is
-    // identical for open and closed shadow roots, so it doesn't have the blind spot above. None of
-    // our own Markdown* elements are independently focusable, so for genuine document editing
-    // `event.target` is always `this` already; it only differs when the real target lives inside a
-    // *different* light-DOM child's own shadow tree.
-    private fun targetsForeignEditableControl(event: Event): Boolean {
-        if (event.target !== this) return true
+    private fun targetsForeignEditableControl(): Boolean {
         val active = deepActiveElement() ?: return false
-        if (active === this) return false
-        return when (active) {
-            is HTMLInputElement, is HTMLTextAreaElement, is HTMLSelectElement -> true
-            else -> active.asDynamic().isContentEditable == true
-        }
+        // `document.body` (or no active element at all) means nothing is genuinely focused - e.g.
+        // a selection set up programmatically without a real `.focus()` call - so there's nothing
+        // concrete to call foreign; fall through to the document's own selection-based handling.
+        if (active === this || active === document.body) return false
+        return true
     }
 
     private fun onPaste(event: ClipboardEvent) {
-        if (targetsForeignEditableControl(event)) return
+        if (targetsForeignEditableControl()) return
         val clipboardData = event.clipboardData
         val markdownFromClipboard = clipboardData?.getData("text/markdown")?.takeIf { it.isNotEmpty() }
         if (!markdownFromClipboard.isNullOrEmpty()) {
@@ -426,7 +418,7 @@ abstract class BaseMarkdownDocument : BaseWebComponent() {
     }
 
     private fun onCopy(event: ClipboardEvent) {
-        if (targetsForeignEditableControl(event)) return
+        if (targetsForeignEditableControl()) return
         val selection = getSelection() ?: return
         if (selection.isCollapsed || selection.rangeCount == 0) return
         val fragment = selection.getRangeAt(0).cloneContents()
