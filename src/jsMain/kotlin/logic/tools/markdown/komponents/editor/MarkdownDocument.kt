@@ -477,7 +477,9 @@ abstract class BaseMarkdownDocument : BaseWebComponent() {
                 element = element.parentNode
             }
             if (element is MarkdownComponent && element.isEditable()) {
-                if (mouseSelection) onMouseSelection()
+                // only once the mouse is actually selecting: a plain click (collapsed selection) that toggled
+                // contenteditable between mousedown and mouseup would make Chrome drop the click (links, ...)
+                if (mouseSelection && !selection.isCollapsed) onMouseSelection()
                 enableEditable()
             } else {
                 disableEditable()
