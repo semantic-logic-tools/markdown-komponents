@@ -5,7 +5,7 @@ plugins {
 }
 
 group = "logic.tools"
-version = "0.3.6"
+version = "0.3.7"
 
 kotlin {
     js {
